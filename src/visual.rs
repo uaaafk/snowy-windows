@@ -138,8 +138,8 @@ impl Drift {
         })
     }
 
-    pub(super) fn cap(&self, offset: i32, distance: f32, snow: f32) -> (f32, f32) {
-        let base = self.rect.top as f32 + 2.0;
+    pub(super) fn cap(&self, top: i32, offset: i32, distance: f32, snow: f32) -> (f32, f32) {
+        let base = top as f32 + 2.0;
         let height = self.height(offset);
         // Keep the scallops fixed in window coordinates as the snow settles.
         let x = offset as f32;
@@ -249,7 +249,6 @@ impl Snow {
         }
     }
     pub(crate) fn draw(&self, c: &mut Canvas, s: &Scene) {
-        c.clear();
         let mut contour = Vec::new();
         for (index, &(h, r)) in s.windows.iter().enumerate().rev() {
             let d = &self.drifts[&h];
@@ -265,7 +264,7 @@ impl Snow {
                 } else {
                     ((r.right - x) as f32 - 0.5, right)
                 };
-                contour.push(d.cap(offset, distance, snow));
+                contour.push(d.cap(r.top, offset, distance, snow));
             }
             if index + 1 < s.windows.len() {
                 for x in (start - SHADOW_RADIUS).max(c.bounds.left)

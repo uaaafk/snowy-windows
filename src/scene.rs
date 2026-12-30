@@ -120,6 +120,27 @@ impl Scene {
         scene
     }
 
+    // Recheck just the positions after simulation, while keeping the same
+    // window order and frame insets for clipping, shadows and snow caps.
+    pub fn refresh_positions(&mut self, cache: &HashMap<Handle, Frame>) -> bool {
+        let mut moved = false;
+
+        for (id, visible) in &mut self.windows {
+            let frame = &cache[id];
+            let mut outer = Rect::default();
+            if unsafe { GetWindowRect(*id, &mut outer) } != 0
+                && outer.width() == frame.outer.width()
+                && outer.height() == frame.outer.height()
+            {
+                let latest = frame.follow(outer);
+                moved |= latest != *visible;
+
+                *visible = latest;
+            }
+        }
+        moved
+    }
+
     pub fn fullscreen(&self, active: Handle) -> bool {
         self.windows.iter().any(|(h, r)| {
             *h == active

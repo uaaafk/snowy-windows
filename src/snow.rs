@@ -18,6 +18,7 @@ struct Chunk {
     vy: f32,
     size: f32,
     gust: (f32, f32),
+    swirl: f32,
 }
 
 pub(crate) struct Snow {
@@ -92,6 +93,7 @@ impl Release {
                 vy: speed.1,
                 size: self.mass,
                 gust: (0., 0.),
+                swirl: 0.,
             });
         }
     }
@@ -110,6 +112,16 @@ impl Chunk {
         self.x += dt * (self.vx + self.gust.0 + sideways);
         self.y += dt * (self.vy + self.gust.1);
         let decay = (-dt * 5.).exp();
+        if self.swirl != 0. {
+            // Rotate the gust, leaving the ordinary fall and ambient wind intact.
+            let (sin, cos) = (self.swirl * (1. - decay) / 5.).sin_cos();
+            let (x, y) = self.gust;
+            self.gust = (x * cos - y * sin, x * sin + y * cos);
+            self.swirl *= decay;
+            if self.swirl.abs() < 0.01 {
+                self.swirl = 0.;
+            }
+        }
         self.gust.0 *= decay;
         self.gust.1 *= decay;
     }
@@ -145,6 +157,7 @@ impl Snow {
                     vy,
                     size,
                     gust: (0., 0.),
+                    swirl: 0.,
                 });
             }
         }
@@ -157,7 +170,9 @@ impl Snow {
         if length == 0. || dt <= 0. {
             return;
         }
-        let push = (0.45 * length / dt).min(360.);
+        let speed = (length / dt / 800.).min(1.);
+        let impulse = 1. - (-length / 22.).exp();
+        let push = 360. * speed * impulse;
         for flake in &mut self.falling {
             if flake.source.is_some() {
                 continue;
@@ -170,7 +185,8 @@ impl Snow {
             if distance >= 46. {
                 continue;
             }
-            let force = push * (1. - distance / 46.).powi(2);
+            let influence = (1. - distance / 46.).powi(2);
+            let force = push * influence;
             let (nx, ny) = if distance < 0.5 {
                 let side = if flake.size < 3.5 { -1. } else { 1. };
                 (-side * dy / length, side * dx / length)
@@ -179,6 +195,8 @@ impl Snow {
             };
             flake.gust.0 = (flake.gust.0 + nx * force).clamp(-420., 420.);
             flake.gust.1 = (flake.gust.1 + ny * force).clamp(-300., 300.);
+            let side = (nx * dy - ny * dx).signum();
+            flake.swirl = (flake.swirl + side * 18. * speed * impulse * influence).clamp(-16., 16.);
         }
     }
 

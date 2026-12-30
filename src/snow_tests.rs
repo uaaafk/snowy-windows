@@ -184,6 +184,7 @@ fn cursor_sweep_splits_flakes_on_both_sides() {
             source: None,
             shape: None,
             gust: (0.0, 0.0),
+            swirl: 0.,
         });
     }
     let start = Point { x: 100, y: 0 };
@@ -193,8 +194,65 @@ fn cursor_sweep_splits_flakes_on_both_sides() {
     snow.scatter(&start, &end, 0.02);
     assert!(snow.falling[0].gust.0 < 0.0 && snow.falling[1].gust.0 > 0.0);
     assert_eq!(snow.falling[2].gust, (0.0, 0.0));
+    assert!(snow.falling[0].swirl * snow.falling[1].swirl < 0.);
+    assert_eq!(snow.falling[2].swirl, 0.);
+    let flake = &mut snow.falling[0];
+    let initial = flake.gust;
+    flake.advance(0.05, 0., 0.);
+    assert!(flake.gust.1.abs() > 1.);
+    assert!(flake.gust.0.hypot(flake.gust.1) < initial.0.hypot(initial.1));
+    for _ in 0..100 {
+        flake.advance(0.02, 0., 0.);
+    }
+    assert_eq!(flake.swirl, 0.);
+    assert!(flake.gust.0.hypot(flake.gust.1) < 0.1);
 }
 
+#[test]
+fn drawing_follows_a_window_moved_after_simulation() {
+    let bounds = Rect {
+        left: 0,
+        top: 0,
+        right: 400,
+        bottom: 300,
+    };
+    let mut scene = Scene {
+        windows: vec![(
+            1,
+            Rect {
+                left: 20,
+                top: 70,
+                right: 170,
+                bottom: 180,
+            },
+        )],
+        screens: vec![Monitor {
+            size: 40,
+            bounds,
+            work: bounds,
+            flags: 1,
+        }],
+        bars: vec![],
+    };
+    let mut snow = Snow::default();
+    snow.update(&scene, 0.01);
+    snow.drifts.get_mut(&1).unwrap().heights.fill(12.);
+    let mut canvas = Canvas::with_bounds(bounds).unwrap();
+    for (left, top) in [(180, 130), (40, 45)] {
+        scene.windows[0].1 = Rect {
+            left,
+            top,
+            right: left + 150,
+            bottom: top + 110,
+        };
+        canvas.clear();
+        snow.draw(&mut canvas, &scene);
+        let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 400 * 300) };
+        assert_ne!(pixels[((top - 4) * 400 + left + 75) as usize], 0);
+        assert_eq!(pixels[66 * 400 + 95], 0);
+        assert!(snow.falling.is_empty());
+    }
+}
 #[test]
 fn overlapping_windows_clip_only_covered_snow_pixels() {
     let bounds = Rect {
@@ -229,6 +287,7 @@ fn overlapping_windows_clip_only_covered_snow_pixels() {
     snow.update(&scene, 0.02);
     snow.drifts.get_mut(&2).unwrap().heights.fill(25.0);
     let mut canvas = Canvas::with_bounds(bounds).unwrap();
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 400 * 300) };
     assert!(pixels[90 * 400 + 80..90 * 400 + 320]
@@ -240,6 +299,7 @@ fn overlapping_windows_clip_only_covered_snow_pixels() {
     let beside_cap = pixels[101 * 400 + 72];
     let distant = pixels[80 * 400 + 200];
     snow.drifts.get_mut(&1).unwrap().heights.fill(8.0);
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 400 * 300) };
     assert_ne!(pixels[101 * 400 + 200], rear_color);
@@ -426,32 +486,40 @@ fn motion_and_taskbar() {
         source: None,
         shape: None,
         gust: (0.0, 0.0),
+        swirl: 0.,
     });
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     assert_ne!(unsafe { *canvas.pixels.add(200 * 800 + 300) }, 0);
     snow.behind_windows = true;
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     assert_eq!(unsafe { *canvas.pixels.add(200 * 800 + 300) }, 0);
     snow.falling[0].x = 600.0;
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     assert_ne!(unsafe { *canvas.pixels.add(200 * 800 + 600) }, 0);
     snow.falling.clear();
     snow.floor.insert(120, 90.);
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 800 * 600) };
     assert_ne!(pixels[545 * 800 + 480], 0);
     // A window covering only the upper part of a floor pile clips just that part.
     let original = scene.windows[0].1;
     scene.windows[0].1.bottom = 540;
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 800 * 600) };
     assert_eq!(pixels[535 * 800 + 480], 0);
     assert_ne!(pixels[545 * 800 + 480], 0);
     scene.windows[0].1.bottom = 600;
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 800 * 600) };
     assert_eq!(pixels[545 * 800 + 480], 0);
     scene.windows[0].1 = original;
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 800 * 600) };
     assert_ne!(pixels[545 * 800 + 480], 0);
@@ -463,6 +531,7 @@ fn motion_and_taskbar() {
     drift.heights.fill(0.0);
     drift.heights[..4].fill(18.0);
     let edge = drift.rect.left as usize;
+    canvas.clear();
     snow.draw(&mut canvas, &scene);
     let pixels = unsafe { std::slice::from_raw_parts(canvas.pixels, 800 * 600) };
     assert_ne!(pixels[96 * 800 + edge - 5], 0);
@@ -471,7 +540,7 @@ fn motion_and_taskbar() {
     assert_eq!(pixels[96 * 800 + edge + 401], 0);
     let drift = snow.drifts.get_mut(&1).unwrap();
     drift.heights.fill(25.0);
-    let seam = |x| drift.cap(x, x as f32, 25.0).1;
+    let seam = |x| drift.cap(drift.rect.top, x, x as f32, 25.0).1;
     assert!((seam(80) - seam(120)).abs() > 1.0);
     scene.windows[0].1.top += 40;
     scene.windows[0].1.bottom += 40;

@@ -133,7 +133,7 @@ impl Renderer {
         }
         let dt = elapsed.clamp(0.001, 0.08);
         self.last = now;
-        let scene = Scene::capture(&mut self.scene_cache, now);
+        let mut scene = Scene::capture(&mut self.scene_cache, now);
         let rect = self.canvas.bounds;
         unsafe {
             if rect.left != GetSystemMetrics(76)
@@ -169,10 +169,17 @@ impl Renderer {
             self.cursor = None;
         }
         self.snow.update(&scene, if running { dt } else { 0. });
-        if fullscreen {
-            self.canvas.clear();
-        } else {
+        self.canvas.clear();
+        if !fullscreen {
+            scene.refresh_positions(&self.scene_cache);
             self.snow.draw(&mut self.canvas, &scene);
+            // Retry once if the window moved during rasterization, without
+            // advancing the simulation or waiting for the drag to finish.
+            if scene.refresh_positions(&self.scene_cache) {
+                self.canvas.clear();
+                scene.refresh_positions(&self.scene_cache);
+                self.snow.draw(&mut self.canvas, &scene);
+            }
         }
         if !self.canvas.present(self.overlay) {
             return Err("Не удалось отобразить снег");
