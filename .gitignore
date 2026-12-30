@@ -1,0 +1,16 @@
+/target/
+/portable/
+/old/
+/backups/
+/logs/
+/AGENTS.md
+*.zip
+*.exe
+*.pdb
+*.res
+*.log
+*.lnk
+/settings.txt
+/window.txt
+.env
+.env.*
